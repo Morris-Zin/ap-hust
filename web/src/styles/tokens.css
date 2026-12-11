@@ -1,0 +1,75 @@
+/* ==================================================================
+   Hust design tokens
+   One source of truth for colour, type, radius, shadow and motion.
+   Exposed to Tailwind v4 via @theme, so `bg-paper`, `text-ink`,
+   `font-serif`, `rounded-card`, `shadow-lift` etc. all work.
+   Font families are injected by next/font in app/layout.tsx as
+   --font-sans-src / --font-display-src / --font-myanmar-src.
+   ================================================================== */
+
+@theme {
+  /* Surfaces */
+  --color-paper: #fafaf8;      /* page background, near-white with a hint of warmth */
+  --color-paper-2: #f2f1ed;    /* recessed panels */
+  --color-card: #ffffff;       /* raised cards */
+  --color-line: #e8e6e1;       /* hairlines and borders */
+  --color-line-strong: #d3d0c8;
+
+  /* Ink */
+  --color-ink: #111110;        /* primary text, dark sections */
+  --color-ink-2: #45433e;      /* secondary text */
+  --color-muted: #7d7a73;      /* captions, meta */
+  --color-ink-soft: #222220;   /* raised surfaces on dark */
+
+  /* Brand */
+  --color-accent: #ff4d1f;     /* vermilion: CTAs, highlights */
+  --color-accent-ink: #c2330e; /* accent text on light */
+  --color-accent-soft: #ffe2d6;
+
+  /* Exam identities */
+  --color-ielts: #ff4d1f;
+  --color-sat: #2f4bff;
+  --color-hsk: #0e8a6a;
+  --color-toefl: #b0892c;
+
+  /* Feedback */
+  --color-success: #1f7a4d;
+  --color-success-soft: #dcefe2;
+  --color-warning: #b7791f;
+  --color-danger: #c2330e;
+  --color-danger-soft: #fbe0d8;
+
+  /* Type */
+  /* Myanmar glyphs fall through to Noto Sans Myanmar; its file only
+     downloads when Burmese text is actually rendered (unicode-range). */
+  --font-sans: var(--font-sans-src), var(--font-myanmar-src), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-display-src), ui-serif, Georgia, serif;
+  --font-myanmar: var(--font-myanmar-src);
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
+
+  /* Fluid display scale */
+  --text-display-xl: clamp(3.4rem, 8.4vw, 7.6rem);
+  --text-display-lg: clamp(2.6rem, 5.6vw, 5rem);
+  --text-display-md: clamp(2rem, 3.6vw, 3.25rem);
+  --text-display-sm: clamp(1.6rem, 2.4vw, 2.1rem);
+
+  /* Radius */
+  --radius-chip: 999px;
+  --radius-field: 10px;
+  --radius-card: 16px;
+  --radius-panel: 24px;
+
+  /* Elevation */
+  --shadow-hair: 0 0 0 1px var(--color-line);
+  --shadow-lift: 0 1px 2px rgb(17 17 16 / 0.04), 0 4px 12px -4px rgb(17 17 16 / 0.08);
+  --shadow-float: 0 1px 2px rgb(17 17 16 / 0.05), 0 24px 48px -16px rgb(17 17 16 / 0.22);
+
+  /* Motion */
+  /* Motion: short, ease-out, purposeful. UI feedback 150ms, enter 250-400ms. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+}
