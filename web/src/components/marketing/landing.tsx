@@ -28,7 +28,7 @@ export function Landing({ locale }: { locale: Locale }) {
               </svg>
             </Link>
             <h1 className="rise headline max-w-[14ch] text-display-xl" style={{ "--d": "60ms" } as React.CSSProperties}>
-              {d.hero.titleA} <em className="serif text-accent">{d.hero.titleEm}</em> {d.hero.titleB}
+              {d.hero.titleA} <em className="serif whitespace-nowrap text-accent">{d.hero.titleEm}</em> {d.hero.titleB}
             </h1>
             <p className="rise mt-7 max-w-[54ch] text-lg leading-relaxed text-ink-2" style={{ "--d": "120ms" } as React.CSSProperties}>
               {d.hero.sub}
@@ -105,7 +105,7 @@ export function Landing({ locale }: { locale: Locale }) {
                 <ProgressVisual days={d.features.week} />
               </Feature>
               <Feature className="md:col-span-3" title={d.features.fast.title} body={d.features.fast.body}>
-                <FastVisual label={d.features.firstLoad} />
+                <FastVisual />
               </Feature>
               <Feature className="md:col-span-3" title={d.features.lang.title} body={d.features.lang.body}>
                 <LangVisual />
@@ -328,7 +328,7 @@ function ProgressVisual({ days }: { days: string[] }) {
           <span className="font-mono text-[0.65rem] tabular-nums text-muted">{v.toFixed(1)}</span>
           <span
             className={cn("grow-y w-full rounded-[6px]", i === vals.length - 1 ? "bg-accent" : "bg-ink/85")}
-            style={{ height: `${((v - 4) / 5) * 100}px`, "--d": `${i * 70}ms` } as React.CSSProperties}
+            style={{ height: `${12 + ((v - 5) / 2.5) * 88}px`, "--d": `${i * 70}ms` } as React.CSSProperties}
           />
           <span className="max-w-full truncate text-[0.65rem] text-muted">{days[i]}</span>
         </div>
@@ -337,31 +337,27 @@ function ProgressVisual({ days }: { days: string[] }) {
   );
 }
 
-function FastVisual({ label }: { label: string }) {
+function FastVisual() {
+  // Facts about the built landing page (check `next build` output if they drift).
+  const stats = [
+    ["19", "KB", "HTML, gzipped"],
+    ["0", "", "images"],
+    ["0", "", "third-party scripts"],
+  ];
   return (
-    <div className="flex w-full max-w-xs flex-col gap-3">
-      {[
-        { name: "AP Hust", kb: FIRST_LOAD_KB, w: 14, cls: "bg-success" },
-        { name: "Typical exam site", kb: 2400, w: 100, cls: "bg-line-strong" },
-      ].map((r) => (
-        <div key={r.name} className="text-xs">
-          <div className="mb-1.5 flex justify-between">
-            <span className="font-medium" lang="en">{r.name}</span>
-            <span className="font-mono tabular-nums text-muted">
-              ~{r.kb} KB {label}
-            </span>
-          </div>
-          <span className="block h-2 overflow-hidden rounded-full bg-paper-2">
-            <span className={cn("fill-bar block h-full rounded-full", r.cls)} style={{ width: `${r.w}%` }} />
-          </span>
+    <div className="grid w-full max-w-sm grid-cols-3 gap-2" lang="en">
+      {stats.map(([n, u, l], i) => (
+        <div key={l} className="rounded-field bg-card p-4 shadow-[var(--shadow-hair)]">
+          <p className="rise text-3xl font-semibold tabular-nums tracking-tighter" style={{ "--d": `${i * 80}ms` } as React.CSSProperties}>
+            {n}
+            <span className="ml-0.5 text-sm font-medium text-muted">{u}</span>
+          </p>
+          <p className="mt-1 text-[0.7rem] leading-snug text-muted">{l}</p>
         </div>
       ))}
     </div>
   );
 }
-
-/** Measured from `next build` output for the landing page (gzip, JS + CSS). Update if it drifts. */
-const FIRST_LOAD_KB = 120;
 
 function LangVisual() {
   return (
