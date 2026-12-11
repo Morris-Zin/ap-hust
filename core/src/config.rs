@@ -13,6 +13,7 @@ pub struct Config {
     pub price_pro_yearly: Option<String>,
     pub public_web_url: String,
     pub db_max_connections: u32,
+    pub static_dir: Option<String>,
 }
 
 fn opt(key: &str) -> Option<String> {
@@ -38,6 +39,7 @@ impl Config {
             price_pro_yearly: opt("STRIPE_PRICE_PRO_YEARLY"),
             public_web_url: opt("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
             db_max_connections: opt("DB_MAX_CONNECTIONS").and_then(|v| v.parse().ok()).unwrap_or(5),
+            static_dir: opt("STATIC_DIR"),
         })
     }
 }

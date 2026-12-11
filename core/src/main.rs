@@ -12,7 +12,12 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{extract::DefaultBodyLimit, http::{header, HeaderValue, Method}, routing::{get, post, put}, Router};
 use sqlx::postgres::PgPoolOptions;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{
+    compression::CompressionLayer,
+    cors::CorsLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -86,16 +91,49 @@ pub fn router(state: AppState) -> Router {
         .route("/me/progress", get(me::progress))
         .route("/billing/checkout", post(billing::checkout))
         .route("/billing/portal", post(billing::portal))
+        .layer(CompressionLayer::new().br(true).gzip(true))
         .layer(cors);
 
-    Router::new()
+    let static_dir = state.cfg.static_dir.clone();
+    let mut app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .nest("/v1", api)
         // Stripe calls this directly: no CORS, raw body for signature checks.
-        .route("/webhooks/stripe", post(billing::webhook))
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .route("/webhooks/stripe", post(billing::webhook));
+
+    // Serve the static web export from the same process: one machine, one URL.
+    // Files are precompressed (.br/.gz) at build time, so serving costs no CPU.
+    if let Some(dir) = static_dir {
+        let files = ServeDir::new(&dir)
+            .precompressed_br()
+            .precompressed_gzip()
+            .append_index_html_on_directories(true)
+            .not_found_service(ServeFile::new(format!("{dir}/404.html")).precompressed_br().precompressed_gzip());
+        app = app.fallback_service(files).layer(axum::middleware::map_response_with_state((), cache_headers));
+    }
+
+    app.layer(DefaultBodyLimit::max(256 * 1024))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Hashed build assets are immutable; pages revalidate so deploys show up at once.
+async fn cache_headers(
+    axum::extract::State(()): axum::extract::State<()>,
+    uri: axum::http::Uri,
+    mut res: axum::response::Response,
+) -> axum::response::Response {
+    let path = uri.path();
+    if path.starts_with("/v1/") || path.starts_with("/webhooks/") || res.headers().contains_key(header::CACHE_CONTROL) {
+        return res;
+    }
+    let value = if path.starts_with("/_next/static/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, max-age=0, must-revalidate"
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    res
 }
 
 async fn shutdown() {

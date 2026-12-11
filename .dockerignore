@@ -1,0 +1,7 @@
+**/node_modules
+**/.next
+web/out
+core/target
+.git
+**/.env
+**/.env.local
