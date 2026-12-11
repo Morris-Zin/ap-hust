@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Arrow, buttonClass } from "@/components/ui";
+import type { Locale } from "@/i18n";
 
 type Plan = "pro_monthly" | "pro_yearly";
 
@@ -11,7 +12,7 @@ type Plan = "pro_monthly" | "pro_yearly";
  * so the pricing page ships almost no JS. Signed-out visitors go to sign-up
  * with the plan remembered; signed-in ones go straight to Stripe Checkout.
  */
-export function ProCheckout({ plan, label, loadingLabel, signupHref, className }: { plan: Plan; label: string; loadingLabel: string; signupHref: string; className?: string }) {
+export function ProCheckout({ plan, locale, label, loadingLabel, signupHref, className }: { plan: Plan; locale: Locale; label: string; loadingLabel: string; signupHref: string; className?: string }) {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const toSignup = () => router.push(`${signupHref}?plan=${plan}`);
@@ -19,12 +20,13 @@ export function ProCheckout({ plan, label, loadingLabel, signupHref, className }
   async function go() {
     setBusy(true);
     try {
-      const [{ supabase }, { api }] = await Promise.all([import("@/lib/supabase"), import("@/lib/api")]);
+      const [{ supabase }, { api, setApiLocale }] = await Promise.all([import("@/lib/supabase"), import("@/lib/api")]);
       const { data } = await supabase().auth.getSession();
       if (!data.session) {
         toSignup();
         return;
       }
+      setApiLocale(locale);
       const { url } = await api.checkout(plan);
       window.location.assign(url);
     } catch {

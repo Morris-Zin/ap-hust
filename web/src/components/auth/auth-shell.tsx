@@ -25,6 +25,7 @@ export function AuthShell({ locale, mode }: { locale: Locale; mode: "login" | "s
           <div className="rise mt-9" style={{ "--d": "100ms" } as React.CSSProperties}>
             <AuthForm
               mode={mode}
+              locale={locale}
               t={t}
               hrefs={{
                 other: L(mode === "login" ? "/signup/" : "/login/"),

@@ -87,10 +87,10 @@ export function PricingPage({ locale }: { locale: Locale }) {
                 </p>
                 <div className="relative mt-8">
                   <span className="yearly-only block">
-                    <ProCheckout plan="pro_yearly" label={t.pro.cta} loadingLabel={t.pro.ctaLoading} signupHref={L("/signup/")} className="w-full" />
+                    <ProCheckout locale={locale} plan="pro_yearly" label={t.pro.cta} loadingLabel={t.pro.ctaLoading} signupHref={L("/signup/")} className="w-full" />
                   </span>
                   <span className="monthly-only block">
-                    <ProCheckout plan="pro_monthly" label={t.pro.cta} loadingLabel={t.pro.ctaLoading} signupHref={L("/signup/")} className="w-full" />
+                    <ProCheckout locale={locale} plan="pro_monthly" label={t.pro.cta} loadingLabel={t.pro.ctaLoading} signupHref={L("/signup/")} className="w-full" />
                   </span>
                 </div>
                 <hr className="relative my-8 border-paper/10" />
