@@ -59,6 +59,8 @@ All sample questions are original and follow the official formats. Never add cop
 cd web && npm install && npm run dev     # open http://localhost:3000
 ```
 
+To package that demo for hosting under a sub-path (for example a Claude artifact), run `scripts/build-demo.sh`.
+
 **Full stack (real login, database, Rust core):** needs Docker, Node 22+ and Rust.
 
 ```bash

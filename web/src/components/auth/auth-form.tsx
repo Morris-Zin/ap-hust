@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Arrow, Button, Field, buttonClass, cn } from "@/components/ui";
 import { Spinner } from "@/components/marketing/pro-checkout";
 import type { Dict, Locale } from "@/i18n";
 
 type Mode = "login" | "signup";
+
+/** Browser-only demo build (no API): any sign-in goes straight into the app. */
+const DEMO = !process.env.NEXT_PUBLIC_API_URL;
 type Status = { kind: "error" | "info"; text: string } | null;
 
 type Props = {
@@ -27,6 +31,13 @@ export function AuthForm({ mode, locale, t, hrefs }: Props) {
   const [status, setStatus] = useState<Status>(null);
   const [showPw, setShowPw] = useState(false);
   const isSignup = mode === "signup";
+  const router = useRouter();
+
+  /** Demo mode: skip auth. router.push keeps any basePath the demo is hosted under. */
+  function enterDemo() {
+    const next = safeNext(new URLSearchParams(window.location.search).get("next"));
+    router.push(next ?? hrefs.afterAuth);
+  }
 
   // Supabase is imported on first interaction, keeping the page's JS tiny.
   const sb = async () => (await import("@/lib/supabase")).supabase();
@@ -60,6 +71,7 @@ export function AuthForm({ mode, locale, t, hrefs }: Props) {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (DEMO) return enterDemo();
     const f = new FormData(e.currentTarget);
     const email = String(f.get("email") ?? "").trim();
     const password = String(f.get("password") ?? "");
@@ -98,6 +110,7 @@ export function AuthForm({ mode, locale, t, hrefs }: Props) {
   }
 
   async function google() {
+    if (DEMO) return enterDemo();
     setBusy("google");
     setStatus(null);
     try {
