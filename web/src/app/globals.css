@@ -11,8 +11,11 @@
     -webkit-font-smoothing: antialiased;
     scroll-behavior: smooth;
   }
+  /* Myanmar first so no Latin fallback font (e.g. a metric-adjusted Arial
+     alias) tries to draw Myanmar glyphs; Latin falls through to Geist. */
   :lang(my) {
     line-height: 1.8;
+    font-family: var(--font-myanmar-src), var(--font-sans);
   }
   body {
     background: var(--color-paper);
@@ -57,10 +60,18 @@
   letter-spacing: -0.045em;
   line-height: 1;
   text-wrap: balance;
+  /* Myanmar script is taller and wider: smaller, looser, untracked. */
   :lang(my) & {
     letter-spacing: 0;
-    line-height: 1.45;
+    line-height: 1.5;
   }
+}
+
+@layer utilities {
+  :lang(my) .text-display-xl { font-size: calc(var(--text-display-xl) * 0.5); }
+  :lang(my) .text-display-lg { font-size: calc(var(--text-display-lg) * 0.56); }
+  :lang(my) .text-display-md { font-size: calc(var(--text-display-md) * 0.7); }
+  :lang(my) .text-display-sm { font-size: calc(var(--text-display-sm) * 0.8); }
 }
 
 @utility serif {
@@ -68,6 +79,13 @@
   font-style: italic;
   font-weight: 400;
   letter-spacing: -0.02em;
+  /* The serif has no Myanmar glyphs: keep the accent colour, drop the italic. */
+  :lang(my) & {
+    font-family: var(--font-sans);
+    font-style: normal;
+    font-weight: inherit;
+    letter-spacing: 0;
+  }
 }
 
 @utility eyebrow {

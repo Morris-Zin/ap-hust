@@ -30,7 +30,9 @@ export function SiteHeader({ locale, path }: { locale: Locale; path: string }) {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <LocaleSwitch locale={locale} path={path} label={t.language} className="hidden sm:inline-flex" />
+          <div className="hidden sm:block">
+            <LocaleSwitch locale={locale} path={path} label={t.language} />
+          </div>
           <Link href={L("/login/")} className="hidden px-3 text-sm font-medium text-ink-2 transition-colors hover:text-ink md:inline">
             {t.login}
           </Link>

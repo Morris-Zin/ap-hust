@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Arrow, buttonClass } from "@/components/ui";
 
@@ -12,6 +13,8 @@ type Plan = "pro_monthly" | "pro_yearly";
  */
 export function ProCheckout({ plan, label, loadingLabel, signupHref, className }: { plan: Plan; label: string; loadingLabel: string; signupHref: string; className?: string }) {
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const toSignup = () => router.push(`${signupHref}?plan=${plan}`);
 
   async function go() {
     setBusy(true);
@@ -19,13 +22,13 @@ export function ProCheckout({ plan, label, loadingLabel, signupHref, className }
       const [{ supabase }, { api }] = await Promise.all([import("@/lib/supabase"), import("@/lib/api")]);
       const { data } = await supabase().auth.getSession();
       if (!data.session) {
-        window.location.assign(`${signupHref}?plan=${plan}`);
+        toSignup();
         return;
       }
       const { url } = await api.checkout(plan);
       window.location.assign(url);
     } catch {
-      window.location.assign(`${signupHref}?plan=${plan}`);
+      toSignup();
     }
   }
 
