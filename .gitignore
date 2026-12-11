@@ -1,3 +1,4 @@
 /core/target
 .env
 .DS_Store
+/demo-out

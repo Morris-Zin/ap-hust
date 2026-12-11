@@ -8,6 +8,8 @@ import type { NextConfig } from "next";
 // (e.g. /exam/?test=<id>) for data-driven pages.
 const nextConfig: NextConfig = {
   output: "export",
+  // Optional sub-path hosting, e.g. the in-browser demo build (scripts/build-demo.sh).
+  basePath: process.env.NEXT_BASE_PATH || undefined,
   trailingSlash: true,
   images: { unoptimized: true },
   reactStrictMode: true,
