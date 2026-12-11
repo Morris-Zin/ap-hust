@@ -1,9 +1,112 @@
-use axum::{routing::get, Router};
+//! AP Hust core API.
+mod auth;
+mod billing;
+mod cache;
+mod config;
+mod error;
+mod grading;
+mod models;
+mod routes;
 
-#[tokio::main]
-async fn main() {
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let app = Router::new().route("/health", get(|| async { "ok" }));
-    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
-    axum::serve(listener, app).await.expect("server");
+use std::{sync::Arc, time::Duration};
+
+use axum::{extract::DefaultBodyLimit, http::{header, HeaderValue, Method}, routing::{get, post, put}, Router};
+use sqlx::postgres::PgPoolOptions;
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: sqlx::PgPool,
+    pub cfg: Arc<config::Config>,
+    pub verifier: Arc<auth::Verifier>,
+    pub http: reqwest::Client,
+    pub cache: Arc<cache::Cache>,
+}
+
+fn main() -> anyhow::Result<()> {
+    let _ = dotenvy::dotenv();
+    // A small, fixed number of worker threads keeps memory flat; the API is I/O bound.
+    let workers = std::env::var("WORKER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .thread_stack_size(256 * 1024)
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()))
+        .compact()
+        .init();
+
+    let cfg = Arc::new(config::Config::from_env()?);
+    let db = PgPoolOptions::new()
+        .max_connections(cfg.db_max_connections)
+        .min_connections(0)
+        .idle_timeout(Duration::from_secs(300))
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_lazy(&cfg.database_url)?;
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build()?;
+    let state = AppState {
+        verifier: auth::Verifier::new(&cfg.supabase_url, cfg.jwt_secret.as_deref(), http.clone()),
+        cache: Arc::new(cache::Cache::default()),
+        db,
+        http,
+        cfg: cfg.clone(),
+    };
+
+    let app = router(state);
+    let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
+    tracing::info!(addr = %cfg.bind_addr, "listening");
+    axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+    Ok(())
+}
+
+pub fn router(state: AppState) -> Router {
+    let origins: Vec<HeaderValue> = state.cfg.cors_origins.iter().filter_map(|o| o.parse().ok()).collect();
+    let cors = CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT_LANGUAGE])
+        .max_age(Duration::from_secs(86_400));
+
+    use routes::{attempts, catalog, me};
+    let api = Router::new()
+        .route("/exams", get(catalog::exams))
+        .route("/exams/{id}/tests", get(catalog::tests))
+        .route("/tests/{id}", get(catalog::test))
+        .route("/attempts", post(attempts::start))
+        .route("/attempts/{id}", get(attempts::get))
+        .route("/attempts/{id}/answers", put(attempts::save))
+        .route("/attempts/{id}/submit", post(attempts::submit))
+        .route("/me", get(me::get).patch(me::update))
+        .route("/me/attempts", get(me::attempts))
+        .route("/me/progress", get(me::progress))
+        .route("/billing/checkout", post(billing::checkout))
+        .route("/billing/portal", post(billing::portal))
+        .layer(cors);
+
+    Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .nest("/v1", api)
+        // Stripe calls this directly: no CORS, raw body for signature checks.
+        .route("/webhooks/stripe", post(billing::webhook))
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn shutdown() {
+    let ctrl_c = async { let _ = tokio::signal::ctrl_c().await; };
+    #[cfg(unix)]
+    let term = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! { _ = ctrl_c => {}, _ = term => {} }
 }

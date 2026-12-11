@@ -3,6 +3,7 @@
 
 export type ExamId = "ielts" | "sat" | "hsk";
 export type Plan = "free" | "pro";
+export type Locale = "en" | "my"; // English, Burmese
 export type TestKind = "mock" | "practice";
 
 export interface Section {
@@ -66,7 +67,17 @@ export interface Part {
   instructions: string;
   passage: string | null; // markdown
   audio_url: string | null;
+  transcript: string | null; // listening script: TTS fallback when audio_url is null, shown in review
+  groups: QuestionGroup[] | null;
   questions: Question[];
+}
+
+/** Questions from..to (inclusive, by number) share instructions and an option bank. */
+export interface QuestionGroup {
+  from: number;
+  to: number;
+  instructions: string;
+  options: Option[] | null;
 }
 
 export interface TestContent {
@@ -151,6 +162,15 @@ export interface Me {
   current_period_end: string | null;
   target_exam: ExamId | null;
   target_band: number | null;
+  locale: Locale;
+}
+
+/** Body of PATCH /v1/me. Every field is optional. */
+export interface MeUpdate {
+  display_name?: string;
+  target_exam?: ExamId | null;
+  target_band?: number | null;
+  locale?: Locale;
 }
 
 export interface Progress {

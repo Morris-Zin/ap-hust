@@ -3,7 +3,9 @@ import type {
   AttemptResult,
   AttemptSummary,
   Exam,
+  Locale,
   Me,
+  MeUpdate,
   Progress,
   StartedAttempt,
   TestContent,
@@ -18,6 +20,13 @@ export class ApiError extends Error {
   }
 }
 
+let locale: Locale = "en";
+
+/** Localised fields (names, explanations, feedback) come back in this locale. */
+export function setApiLocale(l: Locale) {
+  locale = l;
+}
+
 let tokenProvider: () => Promise<string | null> = async () => null;
 
 /** Register how to get the current access token (set once by the auth layer). */
@@ -27,7 +36,7 @@ export function setTokenProvider(fn: () => Promise<string | null>) {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = await tokenProvider();
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { "accept-language": locale };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${BASE}${path}`, {
@@ -59,6 +68,7 @@ export const api = {
   submit: (attemptId: string) => request<AttemptResult>("POST", `/v1/attempts/${attemptId}/submit`),
   attempt: (attemptId: string) => request<AttemptResult>("GET", `/v1/attempts/${attemptId}`),
   me: () => request<Me>("GET", "/v1/me"),
+  updateMe: (patch: MeUpdate) => request<Me>("PATCH", "/v1/me", patch),
   myAttempts: () => request<AttemptSummary[]>("GET", "/v1/me/attempts"),
   progress: () => request<Progress>("GET", "/v1/me/progress"),
   checkout: (plan: "pro_monthly" | "pro_yearly") =>
