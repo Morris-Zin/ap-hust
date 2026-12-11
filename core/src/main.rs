@@ -1,5 +1,6 @@
 //! AP Hust core API.
 mod auth;
+mod autosave;
 mod billing;
 mod cache;
 mod config;
@@ -26,6 +27,7 @@ pub struct AppState {
     pub verifier: Arc<auth::Verifier>,
     pub http: reqwest::Client,
     pub cache: Arc<cache::Cache>,
+    pub autosave: Arc<autosave::Autosave>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -57,15 +59,24 @@ async fn run() -> anyhow::Result<()> {
     let state = AppState {
         verifier: auth::Verifier::new(&cfg.supabase_url, cfg.jwt_secret.as_deref(), http.clone()),
         cache: Arc::new(cache::Cache::default()),
+        autosave: Arc::new(autosave::Autosave::new(cfg.autosave_flush)),
         db,
         http,
         cfg: cfg.clone(),
     };
 
+    let flusher = tokio::spawn(state.autosave.clone().run(state.db.clone()));
+    let (autosave, db) = (state.autosave.clone(), state.db.clone());
+
     let app = router(state);
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
     axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+
+    // Write any answers still buffered before exiting.
+    flusher.abort();
+    let n = autosave.flush(&db).await;
+    tracing::info!(attempts = n, "flushed autosave on shutdown");
     Ok(())
 }
 

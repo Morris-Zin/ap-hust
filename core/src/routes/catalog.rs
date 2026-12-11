@@ -1,20 +1,21 @@
 use std::sync::Arc;
 
-use axum::{extract::{Path, State}, Json};
+use axum::{extract::{Path, State}, http::HeaderMap, response::Response, Json};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
     auth::{Lang, MaybeUser},
+    cache::{Key, Prepared, TestEntry, TestKeys},
     error::{AppError, AppResult},
     models::{Exam, Part, Question, Section, TestContent, TestSummary},
     routes::is_pro,
     AppState,
 };
 
-pub async fn exams(State(s): State<AppState>, Lang(lang): Lang) -> AppResult<Json<Arc<Vec<Exam>>>> {
-    if let Some(v) = s.cache.exams(lang).await {
-        return Ok(Json(v));
+pub async fn exams(State(s): State<AppState>, Lang(lang): Lang, headers: HeaderMap) -> AppResult<Response> {
+    if let Some(p) = s.cache.exams.get(&lang) {
+        return Ok(p.respond(&headers, PUBLIC_CONTENT));
     }
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "select id, coalesce(i18n->$1->>'name', name), coalesce(i18n->$1->>'description', description)
@@ -43,10 +44,15 @@ pub async fn exams(State(s): State<AppState>, Lang(lang): Lang) -> AppResult<Jso
             description,
         })
         .collect();
-    let out = Arc::new(out);
-    s.cache.put_exams(lang, out.clone()).await;
-    Ok(Json(out))
+    let p = Arc::new(Prepared::new(&out));
+    s.cache.exams.put(lang, p.clone());
+    Ok(p.respond(&headers, PUBLIC_CONTENT))
 }
+
+/// Public catalogue: browsers and CDNs may keep it briefly, then revalidate by ETag.
+const PUBLIC_CONTENT: &str = "public, max-age=60, stale-while-revalidate=300";
+/// Test content may be Pro-only: only the browser may keep it.
+const PRIVATE_CONTENT: &str = "private, max-age=300";
 
 #[derive(sqlx::FromRow)]
 struct TestRow {
@@ -58,53 +64,79 @@ struct TestRow {
     tier: String,
     duration_minutes: i16,
     question_count: i64,
-    best_band: Option<f64>,
 }
 
 pub async fn tests(State(s): State<AppState>, MaybeUser(u): MaybeUser, Path(exam): Path<String>) -> AppResult<Json<Vec<TestSummary>>> {
+    let list = match s.cache.lists.get(&exam) {
+        Some(l) => l,
+        None => {
+            let rows: Vec<TestRow> = sqlx::query_as(
+                "select t.id, t.exam_id, t.title, t.kind::text as kind, t.section, t.tier::text as tier, t.duration_minutes,
+                        (select count(*) from questions q join test_parts p on p.id = q.part_id where p.test_id = t.id) as question_count
+                   from tests t
+                  where t.exam_id = $1 and t.published
+                  order by t.sort, t.created_at",
+            )
+            .bind(&exam)
+            .fetch_all(&s.db)
+            .await?;
+            let l: Arc<Vec<TestSummary>> = Arc::new(
+                rows.into_iter()
+                    .map(|r| TestSummary {
+                        locked: false,
+                        id: r.id,
+                        exam_id: r.exam_id,
+                        title: r.title,
+                        kind: r.kind,
+                        section: r.section,
+                        tier: r.tier,
+                        duration_minutes: r.duration_minutes,
+                        question_count: r.question_count,
+                        best_band: None,
+                    })
+                    .collect(),
+            );
+            // Unknown exam ids are not cached, so the map cannot be filled with junk keys.
+            if !l.is_empty() {
+                s.cache.lists.put(exam.clone(), l.clone());
+            }
+            l
+        }
+    };
+
     let uid = u.as_ref().map(|u| u.id);
-    let pro = is_pro(&s.db, uid).await?;
-    let rows: Vec<TestRow> = sqlx::query_as(
-        "select t.id, t.exam_id, t.title, t.kind::text as kind, t.section, t.tier::text as tier, t.duration_minutes,
-                (select count(*) from questions q join test_parts p on p.id = q.part_id where p.test_id = t.id) as question_count,
-                (select max(a.band) from attempts a where a.test_id = t.id and a.user_id = $2 and a.band is not null) as best_band
-           from tests t
-          where t.exam_id = $1 and t.published
-          order by t.sort, t.created_at",
-    )
-    .bind(&exam)
-    .bind(uid)
-    .fetch_all(&s.db)
-    .await?;
+    let pro = is_pro(&s, uid).await?;
+    // One indexed query for the caller's best scores; none for visitors.
+    let best: Vec<(Uuid, f64)> = match uid {
+        Some(uid) if !list.is_empty() => {
+            sqlx::query_as(
+                "select test_id, max(band) from attempts
+                  where user_id = $1 and status <> 'in_progress' and band is not null group by test_id",
+            )
+            .bind(uid)
+            .fetch_all(&s.db)
+            .await?
+        }
+        _ => Vec::new(),
+    };
     Ok(Json(
-        rows.into_iter()
-            .map(|r| TestSummary {
-                locked: r.tier == "pro" && !pro,
-                id: r.id,
-                exam_id: r.exam_id,
-                title: r.title,
-                kind: r.kind,
-                section: r.section,
-                tier: r.tier,
-                duration_minutes: r.duration_minutes,
-                question_count: r.question_count,
-                best_band: r.best_band,
+        list.iter()
+            .map(|t| TestSummary {
+                locked: t.tier == "pro" && !pro,
+                best_band: best.iter().find(|b| b.0 == t.id).map(|b| b.1),
+                ..t.clone()
             })
             .collect(),
     ))
 }
 
-/// Check the caller may take this test. Returns its tier.
-pub async fn check_access(s: &AppState, user: Option<Uuid>, test_id: Uuid) -> AppResult<()> {
-    let tier: Option<String> = sqlx::query_scalar("select tier::text from tests where id = $1 and published")
-        .bind(test_id)
-        .fetch_optional(&s.db)
-        .await?;
-    match tier.as_deref() {
-        None => Err(AppError::NotFound),
-        Some("pro") if !is_pro(&s.db, user).await? => Err(AppError::Forbidden("this test needs AP Hust Pro")),
-        _ => Ok(()),
+/// Check the caller may take this test, and return it (from cache).
+pub async fn check_access(s: &AppState, user: Option<Uuid>, test_id: Uuid, lang: &'static str) -> AppResult<Arc<TestEntry>> {
+    let t = load_test(s, test_id, lang).await?;
+    if t.tier == "pro" && !is_pro(s, user).await? {
+        return Err(AppError::Forbidden("this test needs AP Hust Pro"));
     }
+    Ok(t)
 }
 
 #[derive(sqlx::FromRow)]
@@ -133,8 +165,8 @@ struct QRow {
     points: i16,
 }
 
-pub async fn load_test(s: &AppState, id: Uuid, lang: &'static str) -> AppResult<Arc<TestContent>> {
-    if let Some(t) = s.cache.test(id, lang).await {
+pub async fn load_test(s: &AppState, id: Uuid, lang: &'static str) -> AppResult<Arc<TestEntry>> {
+    if let Some(t) = s.cache.tests.get(&(id, lang)) {
         return Ok(t);
     }
     let (exam_id, title, kind, tier, duration_minutes): (String, String, String, String, i16) = sqlx::query_as(
@@ -187,12 +219,63 @@ pub async fn load_test(s: &AppState, id: Uuid, lang: &'static str) -> AppResult<
             groups: p.groups,
         })
         .collect();
-    let t = Arc::new(TestContent { id, exam_id, title, kind, tier, duration_minutes, parts });
-    s.cache.put_test(id, lang, t.clone()).await;
+    let content = TestContent { id, exam_id, title, kind, tier: tier.clone(), duration_minutes, parts };
+    let t = Arc::new(TestEntry { tier, duration_minutes, body: Prepared::new(&content) });
+    s.cache.tests.put((id, lang), t.clone());
     Ok(t)
 }
 
-pub async fn test(State(s): State<AppState>, MaybeUser(u): MaybeUser, Lang(lang): Lang, Path(id): Path<Uuid>) -> AppResult<Json<Arc<TestContent>>> {
-    check_access(&s, u.map(|u| u.id), id).await?;
-    Ok(Json(load_test(&s, id, lang).await?))
+/// Answer keys for grading and review. Never sent before submission.
+/// Pass the connection of an open transaction to avoid taking a second one.
+pub async fn load_keys(s: &AppState, test_id: Uuid, conn: Option<&mut sqlx::PgConnection>) -> AppResult<Arc<TestKeys>> {
+    if let Some(k) = s.cache.keys.get(&test_id) {
+        return Ok(k);
+    }
+    let k = Arc::new(match conn {
+        Some(c) => fetch_keys(c, test_id).await?,
+        None => fetch_keys(&mut *s.db.acquire().await?, test_id).await?,
+    });
+    s.cache.keys.put(test_id, k.clone());
+    Ok(k)
+}
+
+async fn fetch_keys(c: &mut sqlx::PgConnection, test_id: Uuid) -> AppResult<TestKeys> {
+    let exam_id: String = sqlx::query_scalar("select exam_id from tests where id = $1")
+        .bind(test_id)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    type KeyRow = (Uuid, String, String, Option<Value>, i16, Option<String>, Value);
+    let rows: Vec<KeyRow> = sqlx::query_as(
+        "select q.id, q.qtype::text, p.section, q.answer, q.points, q.explanation, q.explanation_i18n
+           from questions q join test_parts p on p.id = q.part_id
+          where p.test_id = $1 order by p.sort, q.number",
+    )
+    .bind(test_id)
+    .fetch_all(&mut *c)
+    .await?;
+    let keys = rows
+        .into_iter()
+        .map(|(id, qtype, section, answer, points, explanation, explanation_i18n)| Key {
+            id,
+            qtype,
+            section,
+            answer: answer.unwrap_or(Value::Null),
+            points: points as f32,
+            explanation,
+            explanation_i18n,
+        })
+        .collect();
+    Ok(TestKeys { exam_id, keys })
+}
+
+pub async fn test(
+    State(s): State<AppState>,
+    MaybeUser(u): MaybeUser,
+    Lang(lang): Lang,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let t = check_access(&s, u.map(|u| u.id), id, lang).await?;
+    Ok(t.body.respond(&headers, PRIVATE_CONTENT))
 }

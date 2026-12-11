@@ -19,7 +19,7 @@ pub struct Exam {
     pub sections: Vec<Section>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct TestSummary {
     pub id: Uuid,
     pub exam_id: String,

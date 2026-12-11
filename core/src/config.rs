@@ -14,6 +14,8 @@ pub struct Config {
     pub public_web_url: String,
     pub db_max_connections: u32,
     pub static_dir: Option<String>,
+    /// Autosave write-behind interval; None writes every save straight through.
+    pub autosave_flush: Option<std::time::Duration>,
 }
 
 fn opt(key: &str) -> Option<String> {
@@ -40,6 +42,12 @@ impl Config {
             public_web_url: opt("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
             db_max_connections: opt("DB_MAX_CONNECTIONS").and_then(|v| v.parse().ok()).unwrap_or(5),
             static_dir: opt("STATIC_DIR"),
+            autosave_flush: match opt("AUTOSAVE_FLUSH_MS").map(|v| v.parse::<u64>()) {
+                None => Some(std::time::Duration::from_millis(1000)),
+                Some(Ok(0)) => None,
+                Some(Ok(ms)) => Some(std::time::Duration::from_millis(ms.min(10_000))),
+                Some(Err(_)) => anyhow::bail!("AUTOSAVE_FLUSH_MS must be a number of milliseconds"),
+            },
         })
     }
 }

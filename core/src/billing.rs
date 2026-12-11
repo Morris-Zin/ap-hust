@@ -223,6 +223,8 @@ pub async fn webhook(State(s): State<AppState>, headers: HeaderMap, body: Bytes)
     }
     // Commit the event id only after handling succeeded, so Stripe retries failures.
     tx.commit().await?;
+    // Plans may have changed: drop cached entitlements (rare, and cheap to rebuild).
+    s.cache.pro.clear();
     Ok(StatusCode::OK)
 }
 
