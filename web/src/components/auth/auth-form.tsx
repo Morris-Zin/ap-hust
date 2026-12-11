@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Arrow, Button, Field, buttonClass, cn } from "@/components/ui";
 import { Spinner } from "@/components/marketing/pro-checkout";
-import type { Dict } from "@/i18n";
+import type { Dict, Locale } from "@/i18n";
 
 type Mode = "login" | "signup";
 type Status = { kind: "error" | "info"; text: string } | null;
 
 type Props = {
   mode: Mode;
+  locale: Locale;
   t: Dict["auth"];
   /** Localized paths, computed on the server so no i18n code ships here. */
   hrefs: { other: string; afterAuth: string; login: string };
@@ -21,7 +22,7 @@ function safeNext(v: string | null) {
   return v && v.startsWith("/") && !v.startsWith("//") ? v : null;
 }
 
-export function AuthForm({ mode, t, hrefs }: Props) {
+export function AuthForm({ mode, locale, t, hrefs }: Props) {
   const [busy, setBusy] = useState<null | "email" | "google">(null);
   const [status, setStatus] = useState<Status>(null);
   const [showPw, setShowPw] = useState(false);
@@ -33,9 +34,12 @@ export function AuthForm({ mode, t, hrefs }: Props) {
   async function afterAuth() {
     const params = new URLSearchParams(window.location.search);
     const plan = params.get("plan");
+    const { api, setApiLocale } = await import("@/lib/api");
+    setApiLocale(locale);
+    // Remember the interface language on the account (best effort).
+    await api.updateMe({ locale }).catch(() => {});
     if (plan === "pro_monthly" || plan === "pro_yearly") {
       try {
-        const { api } = await import("@/lib/api");
         const { url } = await api.checkout(plan);
         window.location.assign(url);
         return;
