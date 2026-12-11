@@ -136,7 +136,7 @@ export function ExamRunner() {
             <div className="mx-auto max-w-3xl px-5 py-8">
               <div className="sticky top-0 z-10 -mx-5 bg-paper/90 px-5 pb-4 pt-2 backdrop-blur-md">
                 <p className="mb-3 text-[13px] text-muted">{part.title} · {part.instructions}</p>
-                <ListeningPlayer partId={part.id} audioUrl={part.audio_url} transcript={part.transcript} />
+                <ListeningPlayer key={part.id} partId={part.id} audioUrl={part.audio_url} transcript={part.transcript} />
               </div>
               <div key={part.id} className="animate-enter pt-4">
                 <PartQuestions part={part} answers={draft.answers} onAnswer={onAnswer} onFlag={onFlag} flagged={flagged} current={current} />
@@ -150,6 +150,7 @@ export function ExamRunner() {
         {section === "speaking" && part && (
           <div className="scroll-thin h-full overflow-y-auto">
             <SpeakingPane
+              key={part.id}
               part={part}
               answers={draft.answers}
               onAnswer={(id, v: SpeakingResponse) => onAnswer(id, v)}

@@ -17,6 +17,10 @@ type Demo = typeof import("@/lib/exam/demo/ielts-1") & { isCorrect: typeof impor
 export function DrillScreen() {
   const id = useSearchParams().get("id") ?? DRILLS[0].id;
   const drill = DRILLS.find((d) => d.id === id) ?? DRILLS[0];
+  return <DrillView key={drill.id} drill={drill} />;
+}
+
+function DrillView({ drill }: { drill: (typeof DRILLS)[number] }) {
   const t = useStrings();
   const locale = useLocale();
   const [demo, setDemo] = useState<Demo | null>(null);
@@ -26,10 +30,6 @@ export function DrillScreen() {
   useEffect(() => {
     Promise.all([import("@/lib/exam/demo/ielts-1"), import("@/lib/exam/demo/score")]).then(([a, b]) => setDemo({ ...a, isCorrect: b.isCorrect }));
   }, []);
-  useEffect(() => {
-    setAnswers({});
-    setChecked(false);
-  }, [drill.id]);
 
   const part: ExamPart | null = useMemo(() => {
     const p = demo?.test.parts.find((x) => x.id === drill.partId);
@@ -37,7 +37,7 @@ export function DrillScreen() {
     return {
       ...p,
       questions: p.questions.filter((q) => q.number >= drill.from && q.number <= drill.to),
-      groups: p.groups?.filter((g) => g.from >= drill.from && g.to <= drill.to),
+      groups: p.groups?.filter((g) => g.from >= drill.from && g.to <= drill.to) ?? null,
     };
   }, [demo, drill]);
 
@@ -98,7 +98,7 @@ export function DrillScreen() {
           <div>
             {drill.skill === "listening" && (
               <div className="mb-8">
-                <ListeningPlayer partId={part.id + drill.id} audioUrl={part.audio_url} transcript={part.transcript} />
+                <ListeningPlayer key={part.id + drill.id} partId={part.id + drill.id} audioUrl={part.audio_url} transcript={part.transcript} />
               </div>
             )}
             <PartQuestions part={part} answers={answers} onAnswer={onAnswer} reveal={reveal} />

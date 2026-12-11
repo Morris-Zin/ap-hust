@@ -11,7 +11,9 @@ export function Timer({ deadline, onExpire }: { deadline: number; onExpire: () =
   const [hidden, setHidden] = useState(false);
   const fired = useRef(false);
   const expire = useRef(onExpire);
-  expire.current = onExpire;
+  useEffect(() => {
+    expire.current = onExpire;
+  }, [onExpire]);
 
   useEffect(() => {
     const tick = () => {

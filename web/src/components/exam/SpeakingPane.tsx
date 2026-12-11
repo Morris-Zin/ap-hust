@@ -46,11 +46,6 @@ export function SpeakingPane({
   const q = part.questions[Math.min(idx, part.questions.length - 1)];
   const limit = isLongTurn ? 120 : 45;
 
-  useEffect(() => {
-    setIdx(Math.max(0, part.questions.findIndex((q) => !answers[q.id])));
-    setPhase("ready");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [part.id]);
 
   useEffect(() => {
     if (phase !== "prep" && phase !== "recording") return;
@@ -66,9 +61,9 @@ export function SpeakingPane({
   }, [phase]);
 
   useEffect(() => () => {
-    rec.current?.media?.state === "recording" && rec.current.media.stop();
+    if (rec.current?.media?.state === "recording") rec.current.media.stop();
     rec.current?.sr?.stop();
-    if (typeof window !== "undefined") speechSynthesis?.cancel();
+    speechSynthesis?.cancel();
   }, []);
 
   const ask = () => {

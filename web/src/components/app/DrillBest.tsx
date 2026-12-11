@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+
+const noop = () => () => {};
 
 /** Shows the learner's best score on a drill card (from localStorage). */
 export function DrillBest({ id, total }: { id: string; total: number }) {
-  const [best, setBest] = useState<number | null>(null);
-  useEffect(() => {
-    const v = localStorage.getItem(`aph.drill.${id}`);
-    if (v) setBest(Number(v));
-  }, [id]);
+  const raw = useSyncExternalStore(noop, () => localStorage.getItem(`aph.drill.${id}`), () => null);
+  const best = raw == null ? null : Number(raw);
   if (best == null) return null;
   const full = best === total;
   return (

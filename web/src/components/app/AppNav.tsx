@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { LOCALES, LOCALE_LABEL, localizePath, stripLocale, type Locale } from "@/i18n/config";
 import type { Strings } from "@/lib/exam/strings";
 
@@ -44,8 +44,7 @@ export function AppNav({ locale, labels, className, mobile }: { locale: Locale; 
 /** EN | မြန်မာ switch that keeps the query string (e.g. ?attempt=). Imports only i18n config, never the dictionaries. */
 export function AppLocaleSwitch({ locale, label }: { locale: Locale; label: string }) {
   const path = stripLocale(usePathname() ?? "/");
-  const [search, setSearch] = useState("");
-  useEffect(() => setSearch(location.search), [path]);
+  const search = useSyncExternalStore(noop, () => location.search, () => "");
   return (
     <nav aria-label={label} className="inline-flex h-9 items-center rounded-chip bg-paper-2 p-1 text-xs shadow-[inset_0_0_0_1px_var(--color-line)]">
       {LOCALES.map((l) => (
@@ -65,3 +64,5 @@ export function AppLocaleSwitch({ locale, label }: { locale: Locale; label: stri
     </nav>
   );
 }
+
+const noop = () => () => {};

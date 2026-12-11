@@ -12,7 +12,7 @@ interface Props {
 
 /** Plays real audio when the core provides it; otherwise voices the transcript
  *  with the browser's speech engine (zero bytes downloaded). */
-export function ListeningPlayer({ partId, audioUrl, transcript }: Props) {
+export function ListeningPlayer({ audioUrl, transcript }: Props) {
   const t = useStrings();
   const [state, setState] = useState<"idle" | "playing" | "paused" | "done">("idle");
   const [line, setLine] = useState(0);
@@ -25,14 +25,8 @@ export function ListeningPlayer({ partId, audioUrl, transcript }: Props) {
     .map((m) => ({ speaker: m![1], text: m![2] }));
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
-  useEffect(() => {
-    setState("idle");
-    setLine(0);
-    setPlays(0);
-    return () => {
-      if (typeof window !== "undefined") speechSynthesis?.cancel();
-    };
-  }, [partId]);
+  // Parent remounts this per part (key), so state starts fresh.
+  useEffect(() => () => speechSynthesis?.cancel(), []);
 
   const speakFrom = (start: number) => {
     const synth = speechSynthesis;

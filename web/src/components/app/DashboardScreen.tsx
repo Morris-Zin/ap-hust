@@ -39,7 +39,7 @@ export function DashboardScreen() {
   }, []);
 
   const sample = rows != null && rows.length === 0;
-  const data = sample ? SAMPLE : (rows ?? []);
+  const data = useMemo(() => (sample ? SAMPLE : (rows ?? [])), [sample, rows]);
   const chrono = useMemo(() => [...data].filter((a) => a.band != null && a.section).sort((a, b) => Date.parse(a.submitted_at ?? "") - Date.parse(b.submitted_at ?? "")), [data]);
   const points: TrendPoint[] = chrono.map((a, i) => ({ i, band: a.band!, date: a.submitted_at!, skill: a.section as Skill }));
   const latest = useMemo(() => {
