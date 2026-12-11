@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { getDict, type Locale } from "@/i18n";
 import { Logo } from "@/components/ui";
@@ -16,14 +17,14 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
           <Logo href={localizePath(locale, "/")} className="px-2" />
           <AppNav locale={locale} labels={t.nav} className="mt-8 flex flex-col gap-0.5" />
           <div className="mt-auto space-y-3">
-            <a href={localizePath(locale, "/pricing/")} className="press group block rounded-card bg-ink p-4 text-paper">
+            <Link href={localizePath(locale, "/pricing/")} className="press group block rounded-card bg-ink p-4 text-paper">
               <p className="text-[13px] text-paper/60">{t.nav.free}</p>
               <p className="mt-1 text-[15px] font-medium leading-snug">{t.nav.upgradeLine}</p>
               <p className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-accent">
                 {t.nav.upgrade}
                 <svg viewBox="0 0 16 16" className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
               </p>
-            </a>
+            </Link>
             <AppLocaleSwitch locale={locale} label={d.nav.language} />
           </div>
         </aside>
