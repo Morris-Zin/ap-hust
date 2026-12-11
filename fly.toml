@@ -1,0 +1,36 @@
+# Fly.io: one small machine in Singapore (closest region to Myanmar).
+app = "ap-hust"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  BIND_ADDR = "0.0.0.0:8080"
+  STATIC_DIR = "/web"
+  WORKER_THREADS = "2"
+  DB_MAX_CONNECTIONS = "5"
+  RUST_LOG = "info,sqlx=warn,tower_http=warn"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 2000
+    hard_limit = 5000
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "2s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

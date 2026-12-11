@@ -51,12 +51,22 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 
 All sample questions are original and follow the official formats. Never add copyrighted exam material.
 
-## Develop
+## Play with it locally
+
+**Quickest, no setup beyond Node:** the web app has a demo mode that runs entirely in the browser with sample IELTS tests and saves progress in local storage. It turns on when no API URL is set.
 
 ```bash
-# core
-cd core && cp .env.example .env && cargo run
-
-# web
-cd web && cp .env.example .env.local && npm install && npm run dev
+cd web && npm install && npm run dev     # open http://localhost:3000
 ```
+
+**Full stack (real login, database, Rust core):** needs Docker, Node 22+ and Rust.
+
+```bash
+scripts/dev.sh                           # open http://localhost:3000
+```
+
+This starts a local Supabase (Postgres and Auth, with the migrations and seed applied), the Rust core on :8080 and the web app on :3000. Sign up with any email; confirmation is off locally. Local Supabase Studio is at http://localhost:54323. Stop the database with `npx supabase stop`.
+
+## Deploy
+
+Every push to `main` deploys to Fly.io (one 256 MB machine in Singapore serving the API and the static site) once these repo secrets exist: `FLY_API_TOKEN`, `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Without them the deploy job skips. `scripts/migrate.sh` applies migrations and seeds an empty database. Optional: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_YEARLY`; repo variables `FLY_APP` and `PUBLIC_WEB_URL`.

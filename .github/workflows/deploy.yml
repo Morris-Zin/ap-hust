@@ -1,0 +1,80 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      FLY_APP: ${{ vars.FLY_APP || 'ap-hust' }}
+    steps:
+      - name: Check secrets
+        id: ready
+        run: |
+          missing=""
+          for s in FLY_API_TOKEN DATABASE_URL SUPABASE_URL SUPABASE_ANON_KEY; do
+            [ -n "${!s}" ] || missing="$missing $s"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipping deploy, missing repo secrets:$missing"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+
+      - name: Migrate database
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          scripts/migrate.sh
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.ready.outputs.ok == 'true'
+
+      - name: Create app and set secrets
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          flyctl apps list --json | grep -q "\"$FLY_APP\"" || flyctl apps create "$FLY_APP"
+          PUBLIC_URL="https://$FLY_APP.fly.dev"
+          set -- DATABASE_URL="$DATABASE_URL" SUPABASE_URL="$SUPABASE_URL" \
+                 PUBLIC_WEB_URL="${{ vars.PUBLIC_WEB_URL || '' }}" CORS_ORIGINS="$PUBLIC_URL"
+          [ -n "${{ vars.PUBLIC_WEB_URL }}" ] || set -- "${@:1:2}" PUBLIC_WEB_URL="$PUBLIC_URL" "${@:4}"
+          for s in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY; do
+            v="${!s}"; [ -n "$v" ] && set -- "$@" "$s=$v"
+          done
+          flyctl secrets set --app "$FLY_APP" --stage "$@"
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          STRIPE_PRICE_PRO_MONTHLY: ${{ secrets.STRIPE_PRICE_PRO_MONTHLY }}
+          STRIPE_PRICE_PRO_YEARLY: ${{ secrets.STRIPE_PRICE_PRO_YEARLY }}
+
+      - name: Deploy
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          flyctl deploy --app "$FLY_APP" --remote-only --ha=false \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          echo "### Live at https://$FLY_APP.fly.dev" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          for i in $(seq 1 20); do
+            curl -fsS "https://$FLY_APP.fly.dev/health" && break || sleep 5
+          done
+          curl -fsS "https://$FLY_APP.fly.dev/v1/exams" | head -c 300
+          curl -fsS -o /dev/null "https://$FLY_APP.fly.dev/"
