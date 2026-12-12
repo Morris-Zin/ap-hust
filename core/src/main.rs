@@ -14,7 +14,10 @@ use std::{sync::Arc, time::Duration};
 use axum::{extract::DefaultBodyLimit, http::{header, HeaderValue, Method}, routing::{get, post, put}, Router};
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{
-    compression::CompressionLayer,
+    compression::{
+        predicate::{NotForContentType, Predicate, SizeAbove},
+        CompressionLayer, CompressionLevel,
+    },
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
@@ -51,7 +54,10 @@ async fn run() -> anyhow::Result<()> {
     let cfg = Arc::new(config::Config::from_env()?);
     let db = PgPoolOptions::new()
         .max_connections(cfg.db_max_connections)
-        .min_connections(0)
+        .min_connections(1)
+        // Skip the per-checkout ping: it doubles round trips to a remote pooler.
+        // Broken connections still surface as errors and are replaced.
+        .test_before_acquire(false)
         .idle_timeout(Duration::from_secs(300))
         .acquire_timeout(Duration::from_secs(5))
         .connect_lazy(&cfg.database_url)?;
@@ -102,7 +108,17 @@ pub fn router(state: AppState) -> Router {
         .route("/me/progress", get(me::progress))
         .route("/billing/checkout", post(billing::checkout))
         .route("/billing/portal", post(billing::portal))
-        .layer(CompressionLayer::new().br(true).gzip(true))
+        // Large, cacheable bodies (catalogue, test content) are pre-compressed in
+        // `cache::Prepared`. Dynamic JSON is small: compress only bodies over
+        // 1 KB, at the fastest level, which keeps per-request CPU and
+        // compressor memory low under load.
+        .layer(
+            CompressionLayer::new()
+                .br(true)
+                .gzip(true)
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SizeAbove::new(1024).and(NotForContentType::GRPC).and(NotForContentType::IMAGES).and(NotForContentType::SSE)),
+        )
         .layer(cors);
 
     let static_dir = state.cfg.static_dir.clone();

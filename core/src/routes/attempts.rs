@@ -136,16 +136,17 @@ pub async fn submit(State(s): State<AppState>, user: User, lang: Lang, Path(id):
 
 /// Grade objective questions and store the result. Idempotent: a closed attempt is left as is.
 pub async fn grade_attempt(s: &AppState, user_id: Uuid, id: Uuid) -> AppResult<()> {
-    // Answers still buffered by autosave go into the row first, in the same transaction.
+    // Answers still buffered by autosave are graded and written with the result.
     let pending = s.autosave.take(id).await;
-    let mut tx = s.db.begin().await?;
-    let row: Option<(Uuid, String, Value)> = sqlx::query_as(
-        "select test_id, status::text, answers from attempts where id = $1 and user_id = $2 for update",
-    )
-    .bind(id)
-    .bind(user_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    // No transaction: the final UPDATE only applies while the attempt is still
+    // open, so a concurrent submit of the same attempt is a no-op. Two round
+    // trips instead of four matters with a remote database.
+    let row: Option<(Uuid, String, Value)> =
+        sqlx::query_as("select test_id, status::text, answers from attempts where id = $1 and user_id = $2")
+            .bind(id)
+            .bind(user_id)
+            .fetch_optional(&s.db)
+            .await?;
     let (test_id, status, mut answers) = row.ok_or(AppError::NotFound)?;
     if status != "in_progress" {
         return Ok(());
@@ -153,7 +154,7 @@ pub async fn grade_attempt(s: &AppState, user_id: Uuid, id: Uuid) -> AppResult<(
     if let (Some(p), Some(obj)) = (pending, answers.as_object_mut()) {
         obj.extend(p);
     }
-    let test = load_keys(s, test_id, Some(&mut *tx)).await?;
+    let test = load_keys(s, test_id, None).await?;
     let exam = &test.exam_id;
 
     let mut results = Vec::with_capacity(test.keys.len());
@@ -186,7 +187,7 @@ pub async fn grade_attempt(s: &AppState, user_id: Uuid, id: Uuid) -> AppResult<(
     sqlx::query(
         "update attempts set status = $2::attempt_status, submitted_at = now(), raw = $3, max = $4,
                 band = $5, sections = $6, results = $7, answers = $8
-          where id = $1",
+          where id = $1 and status = 'in_progress'",
     )
     .bind(id)
     .bind(if pending { "submitted" } else { "graded" })
@@ -196,9 +197,8 @@ pub async fn grade_attempt(s: &AppState, user_id: Uuid, id: Uuid) -> AppResult<(
     .bind(serde_json::to_value(&sections).map_err(anyhow::Error::from)?)
     .bind(serde_json::to_value(&results).map_err(anyhow::Error::from)?)
     .bind(&answers)
-    .execute(&mut *tx)
+    .execute(&s.db)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 

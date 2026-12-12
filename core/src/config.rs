@@ -40,7 +40,7 @@ impl Config {
             price_pro_monthly: opt("STRIPE_PRICE_PRO_MONTHLY"),
             price_pro_yearly: opt("STRIPE_PRICE_PRO_YEARLY"),
             public_web_url: opt("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
-            db_max_connections: opt("DB_MAX_CONNECTIONS").and_then(|v| v.parse().ok()).unwrap_or(5),
+            db_max_connections: opt("DB_MAX_CONNECTIONS").and_then(|v| v.parse().ok()).unwrap_or(10),
             static_dir: opt("STATIC_DIR"),
             autosave_flush: match opt("AUTOSAVE_FLUSH_MS").map(|v| v.parse::<u64>()) {
                 None => Some(std::time::Duration::from_millis(1000)),

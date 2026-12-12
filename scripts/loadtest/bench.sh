@@ -23,7 +23,7 @@ taskset -c "$LT_CPUS" "$LT" jwks --listen 127.0.0.1:9999 2>/dev/null & pids+=($!
 taskset -c "$LT_CPUS" "$LT" lag --listen 127.0.0.1:6432 --upstream 127.0.0.1:5432 --delay-ms "$DELAY_MS" 2>/dev/null & pids+=($!)
 sleep 0.5
 DATABASE_URL="${PGURL/5432/6432}" SUPABASE_URL=http://127.0.0.1:9999 BIND_ADDR=127.0.0.1:8080 \
-  WORKER_THREADS=${WORKER_THREADS:-2} DB_MAX_CONNECTIONS=${DB_MAX_CONNECTIONS:-5} RUST_LOG=${RUST_LOG:-warn} \
+  WORKER_THREADS=${WORKER_THREADS:-2} DB_MAX_CONNECTIONS=${DB_MAX_CONNECTIONS:-10} RUST_LOG=${RUST_LOG:-warn} \
   taskset -c "$CORE_CPUS" "$CORE" > /tmp/core.log 2>&1 & core=$!; pids+=($core)
 sleep 1
 idle_rss=$(awk '/VmRSS/{print $2}' /proc/$core/status)

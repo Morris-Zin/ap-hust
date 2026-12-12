@@ -30,6 +30,6 @@ RUN cargo build --release
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=core /src/target/release/ap_core /ap_core
 COPY --from=web /web/out /web
-ENV BIND_ADDR=0.0.0.0:8080 STATIC_DIR=/web WORKER_THREADS=2 DB_MAX_CONNECTIONS=5
+ENV BIND_ADDR=0.0.0.0:8080 STATIC_DIR=/web WORKER_THREADS=2 DB_MAX_CONNECTIONS=10
 EXPOSE 8080
 ENTRYPOINT ["/ap_core"]

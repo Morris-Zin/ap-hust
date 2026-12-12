@@ -42,6 +42,30 @@ Scoring: objective questions are graded instantly. IELTS Listening and Reading u
 
 Measured locally (release build): 8 MB binary, about 8 MB RSS at idle and 12 MB under load, roughly 95k requests per second on `/v1/exams` with a 0.9 ms p99.
 
+### Scale: 20,000 students on one small machine
+
+Load test (`scripts/loadtest`): 20,000 signed-in students taking timed exams, autosaving every ~10 s, submitting and opening the dashboard. Core pinned to one CPU, Postgres ~3 ms away.
+
+| | Before | After |
+| --- | --- | --- |
+| Errors | 13% (DB pool timeouts) | 0 of 245,000 requests |
+| Throughput | 1,029 req/s, never reached autosave | 2,046 req/s sustained |
+| p50 / p99, autosave | n/a | 0.13 ms / 3.6 ms |
+| p50 / p99, start attempt | 45 s / 84 s | 3.6 ms / 6 ms |
+| p99, submit and grade | n/a | 97 ms |
+| Core CPU | n/a | 10% of one core |
+| Core memory | n/a | 8 MB idle, 66 MB peak (200 proxy connections), 148 MB with 2,000 |
+| Postgres | pool exhausted | 39 transactions/s |
+
+What makes it hold:
+
+- **Write-behind autosave** (`core/src/autosave.rs`). Saves are checked against an in-memory list of open attempts and merged; every second one `UPDATE ... FROM unnest(...)` writes all of them. 2,000 saves/s cost Postgres about one transaction per second. Submit and resume take pending answers first, and the client resends its full answer set on each save, so a crash loses nothing that the next save does not restore. Run more than one machine? Set `AUTOSAVE_FLUSH_MS=0` to write through.
+- **Token verification cache.** Verified JWTs are kept by SHA-256 until they expire, and JWKS keys are decoded once, so ES256 is checked once per token instead of on every request.
+- **Content served pre-compressed.** Catalogue and test content are serialised and Brotli/gzip-compressed once, then served with an ETag (304 when unchanged). Pro status is cached for 60 s and cleared by every Stripe webhook; answer keys are cached for grading and review.
+- **Fewer round trips.** No ping before each pooled query, start-or-resume is one upsert, the test list fetches Pro status and best scores in one query, submit grades without a transaction (guarded update) and `/me` no longer writes on every read.
+
+Hosting: one Fly `shared-cpu-1x` with 256 MB is enough for 20,000 concurrent students, with 10x CPU headroom. `fly.toml` caps in-flight requests at 1,000 so bursts cannot push memory up. Postgres: Supabase's session pooler with `DB_MAX_CONNECTIONS=10`; at a 10x autosave rate (5,300 req/s) nothing failed but latency rose to seconds, with the core at 34% CPU: the ceiling is database round trips, so raise `DB_MAX_CONNECTIONS` or move closer to the database before the core needs more CPU.
+
 ## Database
 
 ```bash

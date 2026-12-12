@@ -9,7 +9,7 @@ primary_region = "sin"
   BIND_ADDR = "0.0.0.0:8080"
   STATIC_DIR = "/web"
   WORKER_THREADS = "2"
-  DB_MAX_CONNECTIONS = "5"
+  DB_MAX_CONNECTIONS = "10"
   RUST_LOG = "info,sqlx=warn,tower_http=warn"
 
 [http_service]
@@ -21,8 +21,10 @@ primary_region = "sin"
 
   [http_service.concurrency]
     type = "requests"
-    soft_limit = 2000
-    hard_limit = 5000
+    # Requests finish in about a millisecond, so even 20k students need only a
+    # few in flight. Low limits bound per-connection memory during bursts.
+    soft_limit = 500
+    hard_limit = 1000
 
   [[http_service.checks]]
     grace_period = "5s"

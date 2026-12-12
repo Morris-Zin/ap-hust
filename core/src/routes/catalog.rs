@@ -104,20 +104,35 @@ pub async fn tests(State(s): State<AppState>, MaybeUser(u): MaybeUser, Path(exam
         }
     };
 
+    // Signed in: Pro status and best scores in one round trip (Pro is cached).
     let uid = u.as_ref().map(|u| u.id);
-    let pro = is_pro(&s, uid).await?;
-    // One indexed query for the caller's best scores; none for visitors.
-    let best: Vec<(Uuid, f64)> = match uid {
-        Some(uid) if !list.is_empty() => {
-            sqlx::query_as(
-                "select test_id, max(band) from attempts
-                  where user_id = $1 and status <> 'in_progress' and band is not null group by test_id",
+    let cached_pro = uid.and_then(|id| s.cache.pro.get(&id));
+    let (pro, best): (bool, Vec<(Uuid, f64)>) = match uid {
+        None => (false, Vec::new()),
+        Some(uid) => {
+            let rows: Vec<(Option<Uuid>, Option<f64>, Option<bool>)> = sqlx::query_as(
+                "select test_id, max(band), null::bool from attempts
+                  where user_id = $1 and status <> 'in_progress' and band is not null group by test_id
+                 union all
+                 select null, null, (select plan = 'pro' and status in ('active', 'trialing', 'past_due')
+                                      and (current_period_end is null or current_period_end > now())
+                                       from subscriptions where user_id = $1)
+                  where not $2",
             )
             .bind(uid)
+            .bind(cached_pro.is_some())
             .fetch_all(&s.db)
-            .await?
+            .await?;
+            let pro = match cached_pro {
+                Some(p) => p,
+                None => {
+                    let p = rows.iter().find(|r| r.0.is_none()).and_then(|r| r.2).unwrap_or(false);
+                    s.cache.pro.put(uid, p);
+                    p
+                }
+            };
+            (pro, rows.into_iter().filter_map(|r| Some((r.0?, r.1?))).collect())
         }
-        _ => Vec::new(),
     };
     Ok(Json(
         list.iter()
