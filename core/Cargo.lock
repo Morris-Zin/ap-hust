@@ -59,8 +59,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "brotli",
+ "bytes",
  "chrono",
  "dotenvy",
+ "flate2",
  "hex",
  "hmac",
  "jsonwebtoken",

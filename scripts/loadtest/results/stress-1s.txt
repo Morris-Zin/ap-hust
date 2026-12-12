@@ -1,0 +1,18 @@
+20000 users, ramp 30s, steady 40s, autosave every ~1s
+
+== steady state over 40s with 20000 concurrent users on 500 connections (500 TCP connects)
+total 5340 req/s, 213596 ok, 0 errors (0.000%)
+endpoint                         count     req/s   p50 ms   p95 ms   p99 ms   max ms
+GET /exams                        9709       243  3444.74  7036.93  8314.88  11149.3
+GET /exams/ielts/tests           10942       274  3260.41  6922.24  8384.51  11796.5
+GET /me                           6217       155  2529.28  6135.81  7229.44   9830.4
+GET /me/attempts                  6658       166   949.76  4325.38  5869.57  10190.8
+GET /me/progress                  6614       165  2809.86  6721.53  8364.03  11722.8
+GET /tests/:id                   11541       289  2449.41  5857.28  7614.46  10706.9
+POST /attempts                   12240       306  3573.76  7208.96  8527.87  11657.2
+POST /attempts/:id/submit         5795       145  3618.82  7098.37  8683.52  12034.0
+PUT /attempts/:id/answers       143880      3597  3315.71  7225.34  8617.98  11771.9
+core: idle RSS 7.5 MB, peak RSS 131.7 MB, avg CPU 34% of one core (steady state)
+postgres: 1495 txn/s, 3715 row updates/s
+postgres WAL: 177 MB total, 446686 records
+core log error lines: 0

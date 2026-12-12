@@ -25,22 +25,28 @@ struct MeRow {
 }
 
 async fn load(s: &AppState, user: &User) -> AppResult<Me> {
-    // Profiles are created by a trigger on sign-up; this covers users created before it existed.
-    sqlx::query("insert into profiles (id) values ($1) on conflict (id) do nothing")
+    let q = || {
+        sqlx::query_as::<_, MeRow>(
+            "select p.display_name, p.target_exam, p.target_band, p.locale,
+                    s.plan::text as plan, s.status, s.current_period_end,
+                    (s.plan = 'pro' and s.status in ('active', 'trialing', 'past_due')
+                      and (s.current_period_end is null or s.current_period_end > now())) as active
+               from profiles p left join subscriptions s on s.user_id = p.id
+              where p.id = $1",
+        )
         .bind(user.id)
-        .execute(&s.db)
-        .await?;
-    let r: MeRow = sqlx::query_as(
-        "select p.display_name, p.target_exam, p.target_band, p.locale,
-                s.plan::text as plan, s.status, s.current_period_end,
-                (s.plan = 'pro' and s.status in ('active', 'trialing', 'past_due')
-                  and (s.current_period_end is null or s.current_period_end > now())) as active
-           from profiles p left join subscriptions s on s.user_id = p.id
-          where p.id = $1",
-    )
-    .bind(user.id)
-    .fetch_one(&s.db)
-    .await?;
+    };
+    let r = match q().fetch_optional(&s.db).await? {
+        Some(r) => r,
+        None => {
+            // Profiles are created by a trigger on sign-up; this covers users created before it existed.
+            sqlx::query("insert into profiles (id) values ($1) on conflict (id) do nothing")
+                .bind(user.id)
+                .execute(&s.db)
+                .await?;
+            q().fetch_one(&s.db).await?
+        }
+    };
     Ok(Me {
         id: user.id,
         email: user.email.clone(),

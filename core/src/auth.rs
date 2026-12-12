@@ -1,10 +1,15 @@
 //! Supabase JWT verification. Supports asymmetric signing keys via JWKS
 //! (current Supabase default) and the legacy shared HS256 secret.
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
 use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
@@ -14,6 +19,7 @@ use crate::{error::AppError, AppState};
 struct Claims {
     sub: Uuid,
     email: Option<String>,
+    exp: u64,
 }
 
 /// An authenticated caller.
@@ -30,11 +36,29 @@ pub struct Verifier {
     jwks_url: String,
     secret: Option<DecodingKey>,
     http: reqwest::Client,
-    jwks: RwLock<(Option<JwkSet>, Option<Instant>)>,
+    /// Decoded signing keys by kid, and when they were fetched.
+    keys: RwLock<KeyState>,
+    /// Tokens already verified: sha256(token) -> (user, exp). Verifying an
+    /// ES256 signature costs far more CPU than the rest of a typical request,
+    /// and each student sends the same token hundreds of times an hour.
+    verified: Mutex<HashMap<[u8; 32], (User, u64)>>,
+}
+
+#[derive(Default)]
+struct KeyState {
+    keys: HashMap<String, Arc<DecodingKey>>,
+    fetched_at: Option<Instant>,
+    tried_at: Option<Instant>,
 }
 
 const JWKS_TTL: Duration = Duration::from_secs(600);
 const JWKS_MIN_REFRESH: Duration = Duration::from_secs(30);
+/// About 100 bytes each; bounded well above 20k concurrent students.
+const MAX_VERIFIED: usize = 100_000;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
 
 impl Verifier {
     pub fn new(supabase_url: &str, secret: Option<&str>, http: reqwest::Client) -> Arc<Self> {
@@ -42,52 +66,79 @@ impl Verifier {
             jwks_url: format!("{}/auth/v1/.well-known/jwks.json", supabase_url.trim_end_matches('/')),
             secret: secret.and_then(|s| DecodingKey::from_secret(s.as_bytes()).ok()),
             http,
-            jwks: RwLock::new((None, None)),
+            keys: RwLock::new(KeyState::default()),
+            verified: Mutex::new(HashMap::new()),
         })
     }
 
-    async fn refresh(&self, force: bool) -> Option<JwkSet> {
+    async fn key(&self, kid: &str, force: bool) -> Option<Arc<DecodingKey>> {
+        let usable = |k: &KeyState| {
+            let fresh = k.fetched_at.is_some_and(|t| t.elapsed() < JWKS_TTL);
+            let throttled = k.tried_at.is_some_and(|t| t.elapsed() < JWKS_MIN_REFRESH);
+            (fresh && !force) || throttled
+        };
         {
-            let guard = self.jwks.read().await;
-            if let (Some(set), Some(at)) = (&guard.0, guard.1) {
-                let fresh = at.elapsed() < JWKS_TTL;
-                let throttled = at.elapsed() < JWKS_MIN_REFRESH;
-                if (fresh && !force) || throttled {
-                    return Some(set.clone());
-                }
+            let k = self.keys.read().await;
+            if usable(&k) {
+                return k.keys.get(kid).cloned();
             }
         }
+        let mut k = self.keys.write().await;
+        // Another request may have refreshed while we waited for the lock.
+        if usable(&k) {
+            return k.keys.get(kid).cloned();
+        }
+        k.tried_at = Some(Instant::now());
         let fetched = async { self.http.get(&self.jwks_url).send().await?.error_for_status()?.json::<JwkSet>().await }.await;
-        let mut guard = self.jwks.write().await;
         match fetched {
             Ok(set) => {
-                *guard = (Some(set.clone()), Some(Instant::now()));
-                Some(set)
+                k.keys = set
+                    .keys
+                    .iter()
+                    .filter_map(|j| Some((j.common.key_id.clone()?, Arc::new(DecodingKey::from_jwk(j).ok()?))))
+                    .collect();
+                k.fetched_at = k.tried_at;
             }
-            Err(e) => {
-                tracing::warn!(error = %e, "jwks fetch failed");
-                guard.0.clone()
-            }
+            // Keep the old keys; retry after the throttle window.
+            Err(e) => tracing::warn!(error = %e, "jwks fetch failed"),
         }
+        k.keys.get(kid).cloned()
     }
 
     pub async fn verify(&self, token: &str) -> Result<User, AppError> {
+        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+        let now = now_secs();
+        if let Some((user, exp)) = self.verified.lock().unwrap_or_else(|e| e.into_inner()).get(&digest)
+            && *exp > now
+        {
+            return Ok(user.clone());
+        }
+
         let header = decode_header(token).map_err(|_| AppError::Unauthorized)?;
         let key = if header.alg == Algorithm::HS256 {
-            self.secret.clone().ok_or(AppError::Unauthorized)?
+            Arc::new(self.secret.clone().ok_or(AppError::Unauthorized)?)
         } else {
             let kid = header.kid.as_deref().ok_or(AppError::Unauthorized)?;
-            let mut jwk = self.refresh(false).await.and_then(|s| s.find(kid).cloned());
-            if jwk.is_none() {
+            match self.key(kid, false).await {
+                Some(k) => k,
                 // Key rotation: refetch once.
-                jwk = self.refresh(true).await.and_then(|s| s.find(kid).cloned());
+                None => self.key(kid, true).await.ok_or(AppError::Unauthorized)?,
             }
-            DecodingKey::from_jwk(&jwk.ok_or(AppError::Unauthorized)?).map_err(|_| AppError::Unauthorized)?
         };
         let mut v = Validation::new(header.alg);
         v.set_audience(&["authenticated"]);
         let data = decode::<Claims>(token, &key, &v).map_err(|_| AppError::Unauthorized)?;
-        Ok(User { id: data.claims.sub, email: data.claims.email })
+        let user = User { id: data.claims.sub, email: data.claims.email };
+
+        let mut m = self.verified.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= MAX_VERIFIED {
+            m.retain(|_, (_, exp)| *exp > now);
+            if m.len() >= MAX_VERIFIED {
+                m.clear();
+            }
+        }
+        m.insert(digest, (user.clone(), data.claims.exp));
+        Ok(user)
     }
 }
 

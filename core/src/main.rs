@@ -1,5 +1,6 @@
 //! AP Hust core API.
 mod auth;
+mod autosave;
 mod billing;
 mod cache;
 mod config;
@@ -13,7 +14,10 @@ use std::{sync::Arc, time::Duration};
 use axum::{extract::DefaultBodyLimit, http::{header, HeaderValue, Method}, routing::{get, post, put}, Router};
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{
-    compression::CompressionLayer,
+    compression::{
+        predicate::{NotForContentType, Predicate, SizeAbove},
+        CompressionLayer, CompressionLevel,
+    },
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
@@ -26,6 +30,7 @@ pub struct AppState {
     pub verifier: Arc<auth::Verifier>,
     pub http: reqwest::Client,
     pub cache: Arc<cache::Cache>,
+    pub autosave: Arc<autosave::Autosave>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -49,7 +54,10 @@ async fn run() -> anyhow::Result<()> {
     let cfg = Arc::new(config::Config::from_env()?);
     let db = PgPoolOptions::new()
         .max_connections(cfg.db_max_connections)
-        .min_connections(0)
+        .min_connections(1)
+        // Skip the per-checkout ping: it doubles round trips to a remote pooler.
+        // Broken connections still surface as errors and are replaced.
+        .test_before_acquire(false)
         .idle_timeout(Duration::from_secs(300))
         .acquire_timeout(Duration::from_secs(5))
         .connect_lazy(&cfg.database_url)?;
@@ -57,15 +65,24 @@ async fn run() -> anyhow::Result<()> {
     let state = AppState {
         verifier: auth::Verifier::new(&cfg.supabase_url, cfg.jwt_secret.as_deref(), http.clone()),
         cache: Arc::new(cache::Cache::default()),
+        autosave: Arc::new(autosave::Autosave::new(cfg.autosave_flush)),
         db,
         http,
         cfg: cfg.clone(),
     };
 
+    let flusher = tokio::spawn(state.autosave.clone().run(state.db.clone()));
+    let (autosave, db) = (state.autosave.clone(), state.db.clone());
+
     let app = router(state);
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
     axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+
+    // Write any answers still buffered before exiting.
+    flusher.abort();
+    let n = autosave.flush(&db).await;
+    tracing::info!(attempts = n, "flushed autosave on shutdown");
     Ok(())
 }
 
@@ -91,7 +108,17 @@ pub fn router(state: AppState) -> Router {
         .route("/me/progress", get(me::progress))
         .route("/billing/checkout", post(billing::checkout))
         .route("/billing/portal", post(billing::portal))
-        .layer(CompressionLayer::new().br(true).gzip(true))
+        // Large, cacheable bodies (catalogue, test content) are pre-compressed in
+        // `cache::Prepared`. Dynamic JSON is small: compress only bodies over
+        // 1 KB, at the fastest level, which keeps per-request CPU and
+        // compressor memory low under load.
+        .layer(
+            CompressionLayer::new()
+                .br(true)
+                .gzip(true)
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SizeAbove::new(1024).and(NotForContentType::GRPC).and(NotForContentType::IMAGES).and(NotForContentType::SSE)),
+        )
         .layer(cors);
 
     let static_dir = state.cfg.static_dir.clone();

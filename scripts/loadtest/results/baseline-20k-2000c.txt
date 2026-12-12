@@ -1,0 +1,11 @@
+Baseline: core at commit c739506 (before this change), same harness and settings
+(20000 users, 2000 connections, 60 s ramp, DB pool 5, ~3 ms RTT to Postgres, core on one CPU).
+The run was cut to 60 s of steady state: no user ever reached the answering phase.
+
+total 1029 req/s, 53735 ok, 8011 errors (12.974%)
+endpoint                         count     req/s   p50 ms   p95 ms   p99 ms   max ms
+GET /exams                        8319       139 35454.97 46071.81 49512.45  50462.7
+GET /exams/ielts/tests           12149       202 41943.04 67567.62 71565.31  79953.9
+GET /tests/:id                   15470       258 42172.42 80084.99 80216.06  80281.6
+POST /attempts                   17797       297 45318.14 79953.92 84344.83  84410.4
+Errors: 500s from "pool timed out while waiting for an open connection".

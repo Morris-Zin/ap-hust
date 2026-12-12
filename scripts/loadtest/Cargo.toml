@@ -1,0 +1,24 @@
+[package]
+name = "loadtest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone tool, not part of the core build.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+hdrhistogram = "7"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+p256 = { version = "0.13", features = ["jwk", "pem", "pkcs8"] }
+rand = "0.8"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[profile.release]
+opt-level = 3
